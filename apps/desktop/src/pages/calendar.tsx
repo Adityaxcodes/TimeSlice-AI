@@ -1,38 +1,7 @@
-import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useState } from "react";
-
-interface CalendarEvent {
-  id: string;
-  title: string;
-  time: string;
-  duration: number; // in hours
-  color: string;
-}
-
-const mockEvents: Record<string, CalendarEvent[]> = {
-  "2026-07-07": [
-    { id: "1", title: "Backend Scheduler", time: "09:00", duration: 1.5, color: "bg-primary" },
-    { id: "2", title: "Azure AZ-900", time: "11:00", duration: 2, color: "bg-secondary" },
-    { id: "3", title: "Gym", time: "15:00", duration: 1, color: "bg-emerald-500" },
-    { id: "4", title: "Research", time: "20:00", duration: 1.5, color: "bg-amber-500" },
-  ],
-  "2026-07-08": [
-    { id: "5", title: "Code Review", time: "10:00", duration: 1, color: "bg-primary" },
-    { id: "6", title: "Q4 Planning", time: "14:00", duration: 2, color: "bg-amber-500" },
-  ],
-  "2026-07-09": [
-    { id: "7", title: "Backend Scheduler", time: "09:00", duration: 2, color: "bg-primary" },
-    { id: "8", title: "Azure AZ-900", time: "16:00", duration: 1.5, color: "bg-secondary" },
-  ],
-  "2026-07-10": [
-    { id: "9", title: "Backend Scheduler", time: "08:00", duration: 2, color: "bg-primary" },
-    { id: "10", title: "Gym", time: "12:00", duration: 1, color: "bg-emerald-500" },
-    { id: "11", title: "Research", time: "19:00", duration: 2, color: "bg-amber-500" },
-  ],
-  "2026-07-11": [
-    { id: "12", title: "Code Review", time: "09:00", duration: 1, color: "bg-primary" },
-  ],
-};
+import { useEffect, useState } from "react";
+import { ChevronLeft, ChevronRight, RefreshCw, AlertCircle } from "lucide-react";
+import { useSchedulerStore } from "../stores/scheduler-store";
+import { useProcessStore } from "../stores/process-store";
 
 const hours = Array.from({ length: 14 }, (_, i) => i + 7); // 7AM to 8PM
 const dayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -50,12 +19,29 @@ function getWeekDates(baseDate: Date): Date[] {
 }
 
 function formatDateKey(date: Date): string {
-  return date.toISOString().split("T")[0];
+  // Safe ISO local date string parsing
+  const offset = date.getTimezoneOffset();
+  const localDate = new Date(date.getTime() - offset * 60 * 1000);
+  return localDate.toISOString().split("T")[0];
 }
 
 export function CalendarPage() {
+  const { slices, isLoading: schedulerLoading, error: schedulerError, fetchSlices, generateSchedule } = useSchedulerStore();
+  const { processes, fetchProcesses } = useProcessStore();
+  
   const [currentDate, setCurrentDate] = useState(new Date("2026-07-07"));
+  const [quantumHours, setQuantumHours] = useState(1.5);
+  const [availableHours, setAvailableHours] = useState(8.0);
+  const [policyName, setPolicyName] = useState("Round Robin");
+  const [showConfig, setShowConfig] = useState(false);
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
+
   const weekDates = getWeekDates(currentDate);
+
+  useEffect(() => {
+    fetchSlices();
+    fetchProcesses();
+  }, [fetchSlices, fetchProcesses]);
 
   const goToPrevWeek = () => {
     const d = new Date(currentDate);
@@ -69,6 +55,20 @@ export function CalendarPage() {
     setCurrentDate(d);
   };
 
+  const handleGenerate = async () => {
+    setScheduleError(null);
+    try {
+      await generateSchedule(quantumHours, availableHours, policyName);
+    } catch (err: any) {
+      setScheduleError(err.message || "Failed to generate schedule");
+    }
+  };
+
+  const getProcessName = (procId: string) => {
+    const proc = processes.find((p) => p.id === procId);
+    return proc ? proc.name : "Unknown Process";
+  };
+
   return (
     <div className="p-8 h-full flex flex-col">
       {/* Header */}
@@ -79,26 +79,93 @@ export function CalendarPage() {
             Execution Windows & Time Slices
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-4">
           <button
-            onClick={goToPrevWeek}
-            className="p-2 rounded-lg hover:bg-muted transition-colors text-muted-foreground"
+            onClick={() => setShowConfig(!showConfig)}
+            className="px-4 py-2.5 rounded-lg text-sm font-semibold border border-border text-foreground hover:bg-muted transition-colors"
           >
-            <ChevronLeft className="w-5 h-5" />
+            Schedule Config
           </button>
-          <span className="text-sm font-medium text-foreground min-w-[180px] text-center">
-            {weekDates[0].toLocaleDateString("en-US", { month: "long", day: "numeric" })}
-            {" – "}
-            {weekDates[6].toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}
-          </span>
+          
           <button
-            onClick={goToNextWeek}
-            className="p-2 rounded-lg hover:bg-muted transition-colors text-muted-foreground"
+            onClick={handleGenerate}
+            disabled={schedulerLoading}
+            className="px-4 py-2.5 rounded-lg text-sm font-semibold bg-primary text-primary-foreground hover:bg-primary/90 transition-colors flex items-center gap-2 disabled:opacity-50"
           >
-            <ChevronRight className="w-5 h-5" />
+            <RefreshCw className={`w-4 h-4 ${schedulerLoading ? "animate-spin" : ""}`} />
+            Generate Schedule
           </button>
+
+          <div className="flex items-center gap-3 ml-2">
+            <button
+              onClick={goToPrevWeek}
+              className="p-2 rounded-lg hover:bg-muted transition-colors text-muted-foreground"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
+            <span className="text-sm font-medium text-foreground min-w-[180px] text-center">
+              {weekDates[0].toLocaleDateString("en-US", { month: "long", day: "numeric" })}
+              {" – "}
+              {weekDates[6].toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}
+            </span>
+            <button
+              onClick={goToNextWeek}
+              className="p-2 rounded-lg hover:bg-muted transition-colors text-muted-foreground"
+            >
+              <ChevronRight className="w-5 h-5" />
+            </button>
+          </div>
         </div>
       </div>
+
+      {/* Config Panel */}
+      {showConfig && (
+        <div className="mb-6 p-4 bg-card border border-border rounded-xl grid grid-cols-3 gap-4">
+          <div>
+            <label className="block text-xs font-semibold text-muted-foreground uppercase mb-1">Time Quantum (hours)</label>
+            <input
+              type="number"
+              step="0.5"
+              min="0.5"
+              max="4.0"
+              value={quantumHours}
+              onChange={(e) => setQuantumHours(parseFloat(e.target.value))}
+              className="w-full bg-input border border-border rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-muted-foreground uppercase mb-1">Available Hours (total)</label>
+            <input
+              type="number"
+              step="1.0"
+              min="1.0"
+              max="40.0"
+              value={availableHours}
+              onChange={(e) => setAvailableHours(parseFloat(e.target.value))}
+              className="w-full bg-input border border-border rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-muted-foreground uppercase mb-1">Scheduler Policy</label>
+            <select
+              value={policyName}
+              onChange={(e) => setPolicyName(e.target.value)}
+              className="w-full bg-input border border-border rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+            >
+              <option value="Round Robin">Round Robin</option>
+              <option value="Priority">Priority</option>
+            </select>
+          </div>
+        </div>
+      )}
+
+      {/* Error display */}
+      {(schedulerError || scheduleError) && (
+        <div className="mb-6 p-4 bg-red-500/10 border border-red-500/30 rounded-xl flex items-center gap-3 text-sm text-red-400">
+          <AlertCircle className="w-5 h-5 shrink-0" />
+          <p>{scheduleError || schedulerError}</p>
+        </div>
+      )}
 
       {/* Calendar Grid */}
       <div className="flex-1 bg-card border border-border rounded-xl overflow-hidden flex flex-col">
@@ -106,7 +173,7 @@ export function CalendarPage() {
         <div className="grid grid-cols-[60px_repeat(7,1fr)] border-b border-border">
           <div className="p-3"></div>
           {weekDates.map((date, idx) => {
-            const isToday = formatDateKey(date) === "2026-07-07";
+            const isToday = formatDateKey(date) === formatDateKey(new Date());
             return (
               <div
                 key={idx}
@@ -139,32 +206,42 @@ export function CalendarPage() {
                 {/* Day Cells */}
                 {weekDates.map((date, dayIdx) => {
                   const dateKey = formatDateKey(date);
-                  const events = mockEvents[dateKey] || [];
-                  const hourEvents = events.filter(
-                    (e) => parseInt(e.time.split(":")[0]) === hour
-                  );
+                  
+                  // Filter slices belonging to this day and this starting hour
+                  const hourSlices = slices.filter((s) => {
+                    const sDate = new Date(s.start_time);
+                    const localDateKey = formatDateKey(sDate);
+                    return localDateKey === dateKey && sDate.getHours() === hour;
+                  });
 
                   return (
                     <div
                       key={dayIdx}
                       className="h-16 border-l border-t border-border relative"
                     >
-                      {hourEvents.map((event) => (
-                        <div
-                          key={event.id}
-                          className={`absolute left-1 right-1 top-1 rounded-md px-2 py-1 ${event.color}/20 border border-current/10`}
-                          style={{
-                            height: `${event.duration * 64 - 8}px`,
-                          }}
-                        >
-                          <p className={`text-xs font-medium ${event.color.replace("bg-", "text-")}`}>
-                            {event.title}
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            {event.time} · {event.duration}h
-                          </p>
-                        </div>
-                      ))}
+                      {hourSlices.map((slice) => {
+                        const sDate = new Date(slice.start_time);
+                        const startMin = sDate.getMinutes();
+                        const topOffset = (startMin / 60) * 64; // height of cell is 64px (h-16)
+
+                        return (
+                          <div
+                            key={slice.id}
+                            className="absolute left-1 right-1 rounded-md px-2 py-1 bg-primary/20 border border-primary/30 z-10 overflow-hidden"
+                            style={{
+                              top: `${topOffset}px`,
+                              height: `${slice.duration_hours * 64 - 8}px`,
+                            }}
+                          >
+                            <p className="text-xs font-semibold text-primary truncate">
+                              {getProcessName(slice.process_id)}
+                            </p>
+                            <p className="text-[10px] text-muted-foreground">
+                              {sDate.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: false })} · {slice.duration_hours}h
+                            </p>
+                          </div>
+                        );
+                      })}
                     </div>
                   );
                 })}

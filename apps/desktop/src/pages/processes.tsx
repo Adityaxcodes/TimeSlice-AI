@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { Plus, Play, Pause, Clock, AlertTriangle, Archive } from "lucide-react";
 import { useProcessStore, type ProcessStatus } from "../stores/process-store";
@@ -7,6 +7,7 @@ const statusConfig: Record<
   ProcessStatus,
   { color: string; bg: string }
 > = {
+  Created: { color: "text-purple-400", bg: "bg-purple-400/10" },
   Active: { color: "text-emerald-400", bg: "bg-emerald-400/10" },
   Paused: { color: "text-amber-400", bg: "bg-amber-400/10" },
   Completed: { color: "text-blue-400", bg: "bg-blue-400/10" },
@@ -16,8 +17,12 @@ const statusConfig: Record<
 type FilterTab = "All" | ProcessStatus;
 
 export function ProcessesPage() {
-  const { processes, pauseProcess, resumeProcess, archiveProcess } = useProcessStore();
+  const { processes, isLoading, fetchProcesses, pauseProcess, resumeProcess, archiveProcess } = useProcessStore();
   const [activeTab, setActiveTab] = useState<FilterTab>("All");
+
+  useEffect(() => {
+    fetchProcesses();
+  }, [fetchProcesses]);
 
   const filteredProcesses =
     activeTab === "All"
@@ -45,7 +50,7 @@ export function ProcessesPage() {
 
       {/* Status Filter Tabs */}
       <div className="flex gap-2 mb-6">
-        {(["All", "Active", "Paused", "Completed", "Archived"] as FilterTab[]).map(
+        {(["All", "Created", "Active", "Paused", "Completed", "Archived"] as FilterTab[]).map(
           (tab) => (
             <button
               key={tab}
@@ -69,7 +74,13 @@ export function ProcessesPage() {
 
       {/* Process List */}
       <div className="space-y-3">
-        {filteredProcesses.length === 0 ? (
+        {isLoading ? (
+          <div className="text-center py-12">
+            <p className="text-muted-foreground text-sm">
+              Loading processes...
+            </p>
+          </div>
+        ) : filteredProcesses.length === 0 ? (
           <div className="text-center py-12">
             <p className="text-muted-foreground text-sm">
               No processes found for this filter.
@@ -169,11 +180,11 @@ export function ProcessesPage() {
                           <Pause className="w-4 h-4" />
                         </button>
                       )}
-                      {process.status === "Paused" && (
+                      {(process.status === "Created" || process.status === "Paused") && (
                         <button
                           onClick={() => resumeProcess(process.id)}
                           className="p-1.5 rounded-lg hover:bg-muted transition-colors text-muted-foreground hover:text-emerald-400"
-                          title="Resume"
+                          title={process.status === "Created" ? "Start" : "Resume"}
                         >
                           <Play className="w-4 h-4" />
                         </button>
